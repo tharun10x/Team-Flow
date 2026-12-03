@@ -139,28 +139,65 @@ Team-Flow/
 
 ## Running it locally
 
-You'll need JDK 21, Node.js 20 or newer, and PostgreSQL 14 or newer. You don't need to install Maven, because the repo includes the Maven Wrapper.
+You'll need JDK 21 or newer, Node.js 20 or newer, and PostgreSQL 14 or newer (installed locally or running in Docker). You don't need to install Maven, because the repo includes the Maven Wrapper.
 
 **1. Create the database.**
+
+If you have PostgreSQL installed, run:
 
 ```sql
 CREATE DATABASE teamflow;
 ```
 
+Or, to run PostgreSQL in Docker, use this command. It creates the `teamflow` database for you. Replace `your_db_password` with a password of your own.
+
+```bash
+docker run --name teamflow-db -e POSTGRES_USER=root -e POSTGRES_PASSWORD=your_db_password -e POSTGRES_DB=teamflow -p 5432:5432 -d postgres:16
+```
+
+After the first time, start the container with `docker start teamflow-db`. Only one server can use port 5432, so stop any local PostgreSQL service that's using it.
+
 You don't have to create any tables. Hibernate creates them on first run.
 
-**2. Start the backend.**
+**2. Configure the backend.**
 
-First, put your database credentials and a JWT secret in `backend/src/main/resources/application.properties` (see [Configuration](#configuration)). Then run:
+Copy the example environment file:
 
 ```bash
 cd backend
-./mvnw spring-boot:run        # on Windows: mvnw.cmd spring-boot:run
+cp .env.example .env          # on Windows (Command Prompt): copy .env.example .env
 ```
+
+In `.env`, set `DB_USERNAME`, `DB_PASSWORD` and `JWT_SECRET`. With the Docker command above, the username is `root` and the password is the one you chose. Don't put quotes around values.
+
+To generate a JWT secret, run one of these:
+
+```bash
+openssl rand -base64 64 | tr -d '\n'
+```
+
+```powershell
+# PowerShell 7
+[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(64))
+```
+
+Paste the result into `.env` as a single line. Git ignores this file.
+
+**3. Start the backend.**
+
+From the `backend` folder, run:
+
+```bash
+./mvnw spring-boot:run        # on Windows: .\mvnw.cmd spring-boot:run
+```
+
+If startup fails with `password authentication failed for user "${DB_USERNAME}"`, the app didn't find a value for `DB_USERNAME`. Check that `backend/.env` exists and sets it.
 
 The API runs at `http://localhost:8080`, and the Swagger docs are at `http://localhost:8080/swagger-ui.html`.
 
-**3. Start the frontend.**
+**4. Start the frontend.**
+
+In a new terminal, from the project root, run:
 
 ```bash
 cd frontend
@@ -176,29 +213,28 @@ Other useful commands:
 | :--- | :--- | :--- |
 | `npm run build` | `frontend/` | Type-checks and builds for production |
 | `npm run lint` | `frontend/` | Runs ESLint |
-| `./mvnw test` | `backend/` | Runs the backend tests |
+| `./mvnw test` | `backend/` | Runs the backend tests (needs the database and `.env`) |
 | `./mvnw clean package` | `backend/` | Builds the backend JAR |
 
 ## Configuration
 
-### Backend (`application.properties`)
+### Backend (`backend/.env`)
 
-| Property | What it's for |
-| :--- | :--- |
-| `spring.datasource.url` | The database URL, e.g. `jdbc:postgresql://localhost:5432/teamflow` |
-| `spring.datasource.username` / `password` | Your PostgreSQL login |
-| `spring.jpa.hibernate.ddl-auto` | How Hibernate manages the schema. It's set to `update`. |
-| `jwt.secret` | A Base64-encoded key of at least 512 bits |
-| `jwt.exp` | How long a token lasts, in milliseconds. The default of `864000000` is 10 days. |
-| `server.address` | The address the server binds to. It's set to `0.0.0.0`. |
+`application.properties` reads these variables. For local development, set them in `backend/.env` (start from [`backend/.env.example`](backend/.env.example)).
 
-To generate a secret, run:
+| Variable | Default | What it's for |
+| :--- | :--- | :--- |
+| `DB_USERNAME` | Required | Your PostgreSQL username |
+| `DB_PASSWORD` | Required | Your PostgreSQL password |
+| `JWT_SECRET` | Required | A Base64-encoded key of at least 512 bits |
+| `DB_URL` | `jdbc:postgresql://localhost:5432/teamflow` | The database URL |
+| `JPA_DDL_AUTO` | `update` | How Hibernate manages the schema |
+| `JPA_SHOW_SQL` | `false` | Whether to log SQL statements |
+| `JWT_EXP` | `864000000` (10 days) | How long a token lasts, in milliseconds |
+| `SERVER_ADDRESS` | `0.0.0.0` | The address the server binds to |
+| `PORT` | `8080` | The port the server listens on |
 
-```bash
-openssl rand -base64 64
-```
-
-Keep real passwords and secrets out of git. Outside local development, set them through environment variables such as `SPRING_DATASOURCE_PASSWORD` and `JWT_SECRET`. Spring picks those up automatically.
+Keep real passwords and secrets out of git. Outside local development, set these as environment variables instead of using a `.env` file.
 
 ### Frontend (`frontend/.env`)
 
