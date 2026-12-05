@@ -1,10 +1,16 @@
-import { useState, useEffect, useRef } from "react";
-import { useParams } from "react-router-dom"; 
-import { useChannel } from "../context/ChannelContext"; 
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useParams } from "react-router-dom";
+import { useChannel } from "../context/ChannelContext";
 import api from "../api/axios";
 import { Send, MoreVertical, Pencil, Trash2, X, Check, Reply } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useStompClient } from "../hooks/useStompClient";
+import { computeGroupStarts } from "../utils/messageGrouping";
+import { applyLiveMessage, mergeMessages } from "../utils/messageList";
+
+const PAGE_SIZE = 50;
+// How close (px) to the bottom counts as "reading the latest messages".
+const NEAR_BOTTOM_PX = 120;
 
 
 interface ReactionData {
@@ -30,10 +36,26 @@ interface ChatMessage {
   reactions:ReactionData[];
   replyToId?: number | null;
   replyTo?: ReplyPreviewData | null;
+  type?: "TEXT" | "IMAGE" | "FILE" | "SYSTEM";
 }
 
 export function ChatArea() {
-  const { channelId } = useParams<{ channelId: string }>(); 
+  const { channelId } = useParams<{ channelId: string }>();
+
+  if (!channelId) {
+    return (
+      <div className="flex h-full items-center justify-center bg-paper-2">
+        <p className="text-sm text-muted">Select a channel from the sidebar to start chatting.</p>
+      </div>
+    );
+  }
+
+  // key={channelId}: switching channel mounts a fresh component, so messages, paging,
+  // scroll state, reply/edit state all reset, and a late response from the old channel is ignored.
+  return <ChannelChat key={channelId} channelId={channelId} />;
+}
+
+function ChannelChat({ channelId }: { channelId: string }) {
   const { channels } = useChannel();
   const activeChannel = channels.find((c) => String(c.id) === channelId);
   
@@ -51,6 +73,21 @@ export function ChatArea() {
   const[showPickerForMessageId, setShowPickerForMessageId] = useState<number | null >(null);
 
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+
+  // Pagination: page 0 is the newest 50, page 1 the 50 before that, and so on.
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+
+  // Scroll bookkeeping (refs, not state: changing them must not re-render).
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const nearBottomRef = useRef(true);
+  const lastMessageIdRef = useRef<number | undefined>(undefined);
+  const prependAnchorRef = useRef<number | null>(null); // distance from bottom before "Load older"
+
+  // Which messages show name + avatar. Recomputed from the flat list, never stored.
+  const groupStarts = useMemo(() => computeGroupStarts(messages), [messages]);
+
   // Start editing
   const handleStartEdit = (msg: ChatMessage) => {
     setEditingMessageId(msg.id!);
@@ -96,25 +133,80 @@ export function ChatArea() {
     }
   }
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  // Runs after the DOM updates but before paint, so scroll changes don't flicker.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
 
-  // *This useEffect runs when the channelId changes
+    // Older page was added on top: keep the same distance from the bottom,
+    // so the message you were reading stays where it was.
+    if (prependAnchorRef.current !== null) {
+      el.scrollTop = el.scrollHeight - prependAnchorRef.current;
+      prependAnchorRef.current = null;
+      return;
+    }
+
+    // Only scroll when a new message arrives at the bottom (not for edits or reactions),
+    // and only if this is the first load, you were already at the bottom, or you sent it.
+    const last = messages[messages.length - 1];
+    if (last && last.id !== lastMessageIdRef.current) {
+      const firstLoad = lastMessageIdRef.current === undefined;
+      const sentByMe = Number(last.senderId) === Number(user?.id);
+      if (firstLoad || nearBottomRef.current || sentByMe) {
+        messagesEndRef.current?.scrollIntoView({ behavior: firstLoad ? "auto" : "smooth" });
+      }
+    }
+    lastMessageIdRef.current = last?.id;
+  }, [messages, user?.id]);
+
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
+  };
+
+  // Load the newest page when the channel opens.
   useEffect(() => {
-    if (!channelId) return;
+    let cancelled = false;
 
     const fetchHistory = async () => {
       try {
-        const res = await api.get(`channels/${channelId}/messages?page=0&size=50`);
-        setMessages(res.data.data || []);
+        const res = await api.get(`channels/${channelId}/messages?page=0&size=${PAGE_SIZE}`);
+        if (cancelled) return;
+        const firstPage: ChatMessage[] = res.data.data || [];
+        // Merge, don't overwrite: a live message may have arrived while this request was in flight.
+        setMessages((prev) => mergeMessages(prev, firstPage));
+        setHasMore(firstPage.length === PAGE_SIZE);
       } catch (error) {
         console.error("Failed to fetch message history", error);
       }
     };
     fetchHistory();
 
-  }, [channelId]); 
+    return () => {
+      cancelled = true;
+    };
+  }, [channelId]);
+
+  const handleLoadOlder = async () => {
+    if (loadingOlder || !hasMore) return;
+    setLoadingOlder(true);
+    const nextPage = page + 1;
+    try {
+      const res = await api.get(`channels/${channelId}/messages?page=${nextPage}&size=${PAGE_SIZE}`);
+      const older: ChatMessage[] = res.data.data || [];
+      const el = scrollRef.current;
+      if (el) prependAnchorRef.current = el.scrollHeight - el.scrollTop;
+      setMessages((prev) => mergeMessages(prev, older));
+      setPage(nextPage);
+      // A short page means we reached the start of the channel.
+      setHasMore(older.length === PAGE_SIZE);
+    } catch (error) {
+      console.error("Failed to load older messages", error);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
 
   // *This useEffect runs for any chanegs in channelId,client,isConnected
   useEffect(()=>{
@@ -123,13 +215,9 @@ export function ChatArea() {
     const subscription = client.subscribe(`/topic/channel/${channelId}`,(msg)=>{
       const newMsg : ChatMessage = JSON.parse(msg.body);
       
-      setMessages((prev) =>{  
-        const exists = prev.some((m) => m.id === newMsg.id);
-        if (exists) {
-          return prev.map((m) => (m.id === newMsg.id ? newMsg : m));
-        }
-        return [...prev, newMsg];
-      });
+      // New message → appended; edit/delete/reaction → replaced in place;
+      // update for a message older than what's loaded → ignored (see messageList.ts).
+      setMessages((prev) => applyLiveMessage(prev, newMsg));
     });
 
     return () => {
@@ -158,14 +246,6 @@ export function ChatArea() {
     setReplyingTo(null);
   };
 
-  if (!channelId) {
-    return (
-      <div className="flex h-full items-center justify-center bg-paper-2">
-        <p className="text-sm text-muted">Select a channel from the sidebar to start chatting.</p>
-      </div>
-    );
-  }
-
   return (
     <div className="flex h-full flex-col bg-paper">
       {/* Dynamic Header */}
@@ -185,7 +265,19 @@ export function ChatArea() {
       </div>
 
       {/* Messages Area */}
-      <div className="flex-1 space-y-5 overflow-y-auto px-4 py-6 md:px-6">
+      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-4 py-6 md:px-6">
+        {hasMore && messages.length > 0 && (
+          <div className="mb-5 flex justify-center">
+            <button
+              type="button"
+              onClick={handleLoadOlder}
+              disabled={loadingOlder}
+              className="btn btn-ghost text-xs"
+            >
+              {loadingOlder ? "Loading…" : "Load older messages"}
+            </button>
+          </div>
+        )}
         {messages.length === 0 ? (
           <div className="mx-auto mt-16 max-w-md border-b border-rule pb-6">
             <p className="mb-1 font-display text-2xl font-semibold tracking-display text-ink">
@@ -195,34 +287,50 @@ export function ChatArea() {
           </div>
         ) : (
           messages.map((msg, idx) => {
-          const isMe = Number(msg.senderId) === Number(user?.id) || (Boolean(msg.senderName) && msg.senderName === user?.name);
+          // Compare ids only: two people can share a name.
+          const isMe = Number(msg.senderId) === Number(user?.id);
           const isEditing = editingMessageId === msg.id;
+          const startsGroup = groupStarts.has(msg.id);
+          const time = msg.timestamp
+            ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : null;
+          // Big gap between groups, small gap inside a group.
+          const spacing = idx === 0 ? '' : startsGroup ? 'mt-5' : 'mt-1';
 
           return (
-            <div 
-              key={msg.id || idx} 
-              className={`group relative flex gap-3 ${isMe ? 'flex-row-reverse' : ''}`}
+            <div
+              key={msg.id}
+              className={`group relative flex gap-3 ${isMe ? 'flex-row-reverse' : ''} ${spacing}`}
             >
-              {/* Avatar */}
-              <div className={`avatar avatar-lg ${isMe ? 'bg-graphite text-graphite-ink' : ''}`}>
-                {msg.senderAvatar || msg.senderName?.charAt(0).toUpperCase()}
-              </div>
-
-              <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-[75%]`}>
-                {/* Header: Name + Time + (edited) */}
-                <div className="flex items-baseline gap-2 mb-1">
-                  <span className="text-sm font-medium text-ink">{isMe ? 'You' : msg.senderName}</span>
-                  
-                  {msg.timestamp && (
-                    <span className="text-xs tabular-nums text-muted">
-                      {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {startsGroup ? (
+                /* Avatar: only on the first message of a group */
+                <div className={`avatar avatar-lg ${isMe ? 'bg-graphite text-graphite-ink' : ''}`}>
+                  {msg.senderAvatar || msg.senderName?.charAt(0).toUpperCase()}
+                </div>
+              ) : (
+                /* Same width as the avatar so bubbles line up; shows the time on hover */
+                <div className="flex w-9 shrink-0 items-center justify-center">
+                  {time && (
+                    <span className="whitespace-nowrap text-[10px] tabular-nums text-muted opacity-0 group-hover:opacity-100">
+                      {time}
                     </span>
                   )}
-
-                  {msg.isEdited && !msg.isDeleted && (
-                    <span className="text-xs text-muted">(edited)</span>
-                  )}
                 </div>
+              )}
+
+              <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-[75%]`}>
+                {/* Header: Name + Time + (edited), only on the first message of a group */}
+                {startsGroup && (
+                  <div className="flex items-baseline gap-2 mb-1">
+                    <span className="text-sm font-medium text-ink">{isMe ? 'You' : msg.senderName}</span>
+
+                    {time && <span className="text-xs tabular-nums text-muted">{time}</span>}
+
+                    {msg.isEdited && !msg.isDeleted && (
+                      <span className="text-xs text-muted">(edited)</span>
+                    )}
+                  </div>
+                )}
                 {/* The reply button to start replying */}
                 {/* Message Content OR Inline Edit Mode */}
                 {isEditing ? (
@@ -267,8 +375,8 @@ export function ChatArea() {
                         msg.isDeleted
                           ? 'border border-dashed border-rule-2 text-muted italic'
                           : isMe
-                          ? 'rounded-tr-none bg-graphite text-graphite-ink'
-                          : 'rounded-tl-none border border-rule bg-key-face text-ink'
+                          ? `${startsGroup ? 'rounded-tr-none' : ''} bg-graphite text-graphite-ink`
+                          : `${startsGroup ? 'rounded-tl-none' : ''} border border-rule bg-key-face text-ink`
                       }`}
                       onClick={()=>setShowPickerForMessageId(msg.id)}
                     >
@@ -292,6 +400,10 @@ export function ChatArea() {
                       )}
                       {msg.content}
                     </div>
+                    {/* Grouped messages have no header, so "(edited)" goes beside the bubble */}
+                    {!startsGroup && msg.isEdited && !msg.isDeleted && (
+                      <span className="text-xs text-muted">(edited)</span>
+                    )}
                     {!msg.isDeleted && (
                       <button
                         onClick={() => setReplyingTo(msg)}
