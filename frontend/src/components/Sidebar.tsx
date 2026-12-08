@@ -135,13 +135,6 @@ export function Sidebar({ view, onNavigate }: { view: ViewId; onNavigate: (v: Vi
               <Plus className="h-4 w-4" />
             </button>
           </div>
-          <div className="flex flex-col gap-0.5">
-            {PROJECTS.map((p) => (
-              <button type="button" key={p.id} className="row-btn">
-                <span className="flex-1 truncate">{p.name}</span>
-              </button>
-            ))}
-          </div>
         </div>
       </div>
 
