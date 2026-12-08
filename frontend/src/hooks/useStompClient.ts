@@ -14,7 +14,7 @@ export function useStompClient(){
         const token = localStorage.getItem("token"); 
         
         const client = new Client({
-            webSocketFactory: () => new SockJS(`http://${window.location.hostname}:8080/ws`),
+            webSocketFactory: () => new SockJS(import.meta.env.VITE_WS_URL || `http://${window.location.hostname}:8080/ws`),
             connectHeaders: {
                 Authorization: `Bearer ${token}` 
             },
