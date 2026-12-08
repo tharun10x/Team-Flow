@@ -16,13 +16,6 @@ const NAV_ITEMS = [
   { id: "team", label: "Team", icon: Users },
 ];
 
-const PROJECTS = [
-  { name: "Product Redesign", id: "p1" },
-  { name: "Backend API v2", id: "p2" },
-  { name: "Q3 Marketing", id: "p3" },
-  { name: "Mobile App", id: "p4" },
-];
-
 
 function MeAvatar({ initial }: { initial: string }) {
   return (
