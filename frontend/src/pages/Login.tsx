@@ -54,7 +54,7 @@ const { login } = useAuth();
       {/* ─── LEFT SIDE (The beautiful image) ─── */}
       {/* Hidden on small screens, takes up full height on desktop */}
       <div className="relative hidden h-full w-full flex-col justify-between bg-graphite p-10 text-graphite-ink md:flex">
-        <span className="font-display text-xl font-semibold tracking-display">TeamFlow</span>
+        <a href="/landing/" className="font-display text-xl font-semibold tracking-display">TeamFlow</a>
         <span aria-hidden="true" className="font-display text-[clamp(3rem,6.5vw,6.5rem)] font-semibold leading-[0.9] tracking-display text-graphite-muted">TeamFlow</span>
       </div>
 
@@ -62,6 +62,7 @@ const { login } = useAuth();
       <div className="flex h-full items-center justify-center p-8">
         {/* We restrict the width of the form so it doesn't stretch out too far */}
         <div className="w-full max-w-sm">
+          <a href="/landing/" className="link mb-8 inline-block text-sm">&larr; Back to home</a>
           
           {/* Logo & Header */}
           <div className="mb-8">
