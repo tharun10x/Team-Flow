@@ -8,7 +8,7 @@ import org.springframework.stereotype.Service;
 import com.teamflow.backend.Entity.Channel;
 import com.teamflow.backend.Entity.Workspace;
 import com.teamflow.backend.Repository.ChannelRepository;
-import com.teamflow.backend.Repository.UserRepository;
+import com.teamflow.backend.Repository.WorkspaceMemberRepository;
 import com.teamflow.backend.Repository.WorkspaceRepository;
 import com.teamflow.backend.dto.ChannelResponse;
 import com.teamflow.backend.dto.createChannel;
@@ -19,10 +19,13 @@ public class ChannelService {
     WorkspaceRepository workspaceRepository;
     @Autowired 
     ChannelRepository channelRepository;
-    @Autowired 
-    UserRepository userRepository;
+    @Autowired
+    WorkspaceMemberRepository workspaceMemberRepository;
     
-    public ChannelResponse createChannel(Long workspaceId, createChannel dto){
+    public ChannelResponse createChannel(Long workspaceId, Long userId, createChannel dto){
+        if(!workspaceMemberRepository.existsByWorkspaceIdAndUserId(workspaceId, userId)){
+        throw new RuntimeException("Your not part of this workspace");
+       }
         Workspace workspace = workspaceRepository.findById(workspaceId)
         .orElseThrow(()->new RuntimeException("Workspace not Found!"));
 
@@ -39,7 +42,10 @@ public class ChannelService {
     }
 
     public List<ChannelResponse> getChannelsForWorkspace(Long workspaceId, Long userId ){
-        userRepository.findById(userId).orElseThrow(()-> new RuntimeException("User not Found"));
+       
+       if(!workspaceMemberRepository.existsByWorkspaceIdAndUserId(workspaceId, userId)){
+        throw new RuntimeException("Your not part of this workspace");
+       }
 
         List<Channel> channels = channelRepository.findByWorkspaceId(workspaceId);
         return channels.stream()

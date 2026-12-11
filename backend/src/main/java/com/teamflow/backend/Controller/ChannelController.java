@@ -6,6 +6,8 @@ import com.teamflow.backend.Service.UserService;
 import com.teamflow.backend.dto.ApiResponse;
 import com.teamflow.backend.dto.ChannelResponse;
 import com.teamflow.backend.dto.createChannel;
+
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -35,10 +37,11 @@ public class ChannelController {
     @PostMapping("/workspaces/{workspaceId}/channels")
     public ResponseEntity<ApiResponse> createChannel(
             @PathVariable Long workspaceId,
-            @RequestBody createChannel dto
+            @Valid @RequestBody createChannel dto
     ) {
         try {
-            ChannelResponse createdChannel = channelService.createChannel(workspaceId, dto);
+            User user = getCurrentUser();
+            ChannelResponse createdChannel = channelService.createChannel(workspaceId, user.getId(), dto);
             return ResponseEntity.ok(ApiResponse.success(createdChannel, "Channel created successfully"));
         } catch (Exception e) {
             return ResponseEntity.status(400).body(ApiResponse.error(e.getMessage()));
