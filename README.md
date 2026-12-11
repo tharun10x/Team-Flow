@@ -226,13 +226,14 @@ Other useful commands:
 | :--- | :--- | :--- |
 | `DB_USERNAME` | Required | Your PostgreSQL username |
 | `DB_PASSWORD` | Required | Your PostgreSQL password |
-| `JWT_SECRET` | Required | A Base64-encoded key of at least 512 bits |
+| `JWT_SECRET` | Required | A long random string, at least 32 characters. It's used as-is (not Base64-decoded). The generator commands above work |
 | `DB_URL` | `jdbc:postgresql://localhost:5432/teamflow` | The database URL |
 | `JPA_DDL_AUTO` | `update` | How Hibernate manages the schema |
 | `JPA_SHOW_SQL` | `false` | Whether to log SQL statements |
 | `JWT_EXP` | `864000000` (10 days) | How long a token lasts, in milliseconds |
 | `SERVER_ADDRESS` | `0.0.0.0` | The address the server binds to |
 | `PORT` | `8080` | The port the server listens on |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:*`, `http://127.0.0.1:*` and the production frontend | Comma-separated browser origins allowed to call the REST API and `/ws`. In production, set it to your frontend URL only, with no trailing slash |
 
 Keep real passwords and secrets out of git. Outside local development, set these as environment variables instead of using a `.env` file.
 
@@ -319,6 +320,13 @@ Here's an example request body for creating a task:
 ## WebSocket reference
 
 Connect to `/ws` using SockJS, and pass your token in the STOMP `CONNECT` headers as `Authorization: Bearer <token>`.
+
+The server enforces these rules:
+
+- `CONNECT` needs a valid token, and the browser's `Origin` must be in `CORS_ALLOWED_ORIGINS`.
+- You can subscribe only to `/topic/channel/{channelId}`, and only if you belong to that channel's workspace.
+- You can send only to `/app/**`. Publishing straight to `/topic/**` is rejected.
+- Membership is re-checked for every message delivered, so someone removed from a workspace stops receiving live messages even if their connection is still open.
 
 To send a message, publish to `/app/chat.sendMessage`. The `replyToId` field is optional:
 

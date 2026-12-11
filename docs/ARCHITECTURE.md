@@ -110,7 +110,7 @@ The backend follows the usual Spring layering. Each layer only calls the one bel
 com.teamflow.backend
 ├── Security/     JwtAuthenticationFilter, JwtTokenProvider, SecurityConfig,
 │                 CustomUserDetailsService, UserPrincipal
-├── Config/       WebSocketConfig (STOMP + JWT check on CONNECT), OpenAPIConfig, WebConfig
+├── Config/       WebSocketConfig (STOMP auth, subscribe/send rules, outbound membership check), OpenAPIConfig, WebConfig
 ├── Controller/   HTTP and STOMP entry points. They parse input, find the caller
 │                 and wrap the result in ApiResponse.
 ├── Service/      Business rules: membership and role checks, invite codes, task
@@ -269,7 +269,7 @@ sequenceDiagram
     P->>AX: taskApi.createTask(wsId, payload)
     AX->>AX: request interceptor adds<br/>Authorization: Bearer <token>
     AX->>SF: POST /api/workspaces/{wsId}/tasks
-    SF->>SF: CORS check (any origin allowed)
+    SF->>SF: CORS check (origin must be in the allow-list)
     SF->>JF: doFilterInternal
     JF->>JF: validateToken (signature + expiry)
     JF->>R: load user by email from token "sub"
@@ -293,7 +293,7 @@ sequenceDiagram
 Step by step:
 
 1. **Axios interceptor** (`frontend/src/api/axios.ts`) reads `token` from `localStorage` and sets the `Authorization: Bearer ...` header. The base URL is `VITE_API_URL`, or `http://<current-host>:8080/api` if that isn't set.
-2. **CORS**: `SecurityConfig` allows any origin pattern with credentials, and `OPTIONS` preflights are always let through.
+2. **CORS**: `SecurityConfig` allows only the origin patterns in `app.cors.allowed-origins` (env `CORS_ALLOWED_ORIGINS`), with credentials. `/ws` uses the same list. `OPTIONS` preflights are always let through.
 3. **`JwtAuthenticationFilter`** runs once per request, before Spring's `UsernamePasswordAuthenticationFilter`:
    - It pulls the token out of the `Bearer ` header.
    - `JwtTokenProvider.validateToken` checks the HMAC signature and the expiry.
@@ -327,7 +327,7 @@ sequenceDiagram
     participant A as Alice's browser
     participant Bo as Bob's browser
     participant WS as /ws (SockJS + STOMP)
-    participant IC as Inbound interceptor (WebSocketConfig)
+    participant IC as Interceptors (WebSocketConfig)
     participant CC as ChatController
     participant MS as MessageService
     participant DB as PostgreSQL
@@ -357,7 +357,7 @@ sequenceDiagram
 
 How it fits together:
 
-- **Connecting**: `useStompClient` creates one STOMP `Client` over `SockJS("http://<host>:8080/ws")` and passes the JWT in the `CONNECT` frame's headers. Browsers can't set custom headers on a WebSocket handshake, so the HTTP handshake itself is public (`/ws/**` is `permitAll`). The real check happens in `WebSocketConfig.configureClientInboundChannel`, which inspects `CONNECT` frames and attaches the authenticated user to the session. The client reconnects automatically after 5 seconds.
+- **Connecting**: `useStompClient` creates one STOMP `Client` over `SockJS("http://<host>:8080/ws")` and passes the JWT in the `CONNECT` frame's headers. Browsers can't set custom headers on a WebSocket handshake, so the HTTP handshake itself is public (`/ws/**` is `permitAll`). The real checks happen in `WebSocketConfig`. The inbound interceptor validates the JWT on `CONNECT`/`STOMP` frames, attaches the user to the session and records session id to user id. It allows `SUBSCRIBE` only to `/topic/channel/{id}` for members of that channel's workspace, and `SEND` only to `/app/**`. An outbound interceptor re-checks membership for every channel message (matching `SimpMessageType.MESSAGE`, since the broker sets no STOMP command) and drops it for non-members, so removed members stop receiving live messages. The session map is cleared on `DISCONNECT`. The client reconnects automatically after 5 seconds.
 - **Destinations**:
   - `/app/...` goes to `@MessageMapping` methods. The only one is `/app/chat.sendMessage`.
   - `/topic/...` goes to the in-memory broker, which fans out to every subscriber. Each channel has its own topic, `/topic/channel/{channelId}`.
