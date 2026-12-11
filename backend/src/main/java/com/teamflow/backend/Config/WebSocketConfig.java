@@ -1,12 +1,15 @@
 package com.teamflow.backend.Config;
 
+import java.security.Principal;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
-import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
@@ -16,8 +19,11 @@ import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBr
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
-import com.teamflow.backend.Security.JwtTokenProvider;
+import com.teamflow.backend.Repository.ChannelRepository;
+import com.teamflow.backend.Repository.WorkspaceMemberRepository;
 import com.teamflow.backend.Security.CustomUserDetailsService;
+import com.teamflow.backend.Security.JwtTokenProvider;
+import com.teamflow.backend.Security.UserPrincipal;
 
 import lombok.RequiredArgsConstructor;
 
@@ -26,8 +32,13 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
+    private static final String APP_PREFIX = "/app/";
+    private static final Pattern CHANNEL_TOPIC = Pattern.compile("^/topic/channel/(\\d+)$");
+
     private final JwtTokenProvider tokenProvider;
     private final CustomUserDetailsService userDetailsService;
+    private final ChannelRepository channelRepository;
+    private final WorkspaceMemberRepository workspaceMemberRepository;
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
@@ -47,31 +58,73 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             @Override
             public Message<?> preSend(Message<?> message, MessageChannel channel) {
                 StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
-                
-                if (accessor != null && StompCommand.CONNECT.equals(accessor.getCommand())) {
-                    String authHeader = accessor.getFirstNativeHeader("Authorization");
-
-                    if (authHeader != null && authHeader.startsWith("Bearer ")) {
-                        String token = authHeader.substring(7);
-                        
-                        if (tokenProvider.validateToken(token)) {
-                            String username = tokenProvider.getUsernameFromToken(token);
-                            UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-                            UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                                    userDetails, null, userDetails.getAuthorities());
-                            accessor.setUser(authentication);
-                        }
-                        else{
-                            throw new MessageDeliveryException("Unauthorized: invalid or expired token");
-                        }
-                    }
-                    else{
-                        throw new MessageDeliveryException("Unauthorized: missing token");
-                    }
+                if (accessor == null || accessor.getCommand() == null) {
+                    // Heartbeats and non-STOMP frames carry no command
+                    return message;
                 }
-                
+
+                switch (accessor.getCommand()) {
+                    // STOMP 1.1+ clients may open a session with either frame; both must be authenticated
+                    case CONNECT, STOMP -> authenticate(accessor);
+                    case SUBSCRIBE -> authorizeSubscribe(accessor);
+                    case SEND -> authorizeSend(accessor);
+                    default -> { /* UNSUBSCRIBE, ACK, NACK, DISCONNECT, etc. */ }
+                }
                 return message;
             }
         });
+    }
+
+    private void authenticate(StompHeaderAccessor accessor) {
+        String authHeader = accessor.getFirstNativeHeader("Authorization");
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            throw new MessageDeliveryException("Unauthorized: missing token");
+        }
+
+        String token = authHeader.substring(7);
+        if (!tokenProvider.validateToken(token)) {
+            throw new MessageDeliveryException("Unauthorized: invalid or expired token");
+        }
+
+        String username = tokenProvider.getUsernameFromToken(token);
+        UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+        accessor.setUser(new UsernamePasswordAuthenticationToken(
+                userDetails, null, userDetails.getAuthorities()));
+    }
+
+    private void authorizeSubscribe(StompHeaderAccessor accessor) {
+        UserPrincipal user = requireUser(accessor);
+        String destination = accessor.getDestination();
+
+        Matcher m = destination == null ? null : CHANNEL_TOPIC.matcher(destination);
+        if (m == null || !m.matches()) {
+            throw new MessageDeliveryException("Forbidden: subscription destination not allowed");
+        }
+
+        Long channelId = Long.valueOf(m.group(1));
+        Long workspaceId = channelRepository.findWorkspaceIdById(channelId)
+                .orElseThrow(() -> new MessageDeliveryException("Forbidden: channel not found"));
+
+        if (!workspaceMemberRepository.existsByWorkspaceIdAndUserId(workspaceId, user.getId())) {
+            throw new MessageDeliveryException("Forbidden: not a member of this channel's workspace");
+        }
+    }
+
+    private void authorizeSend(StompHeaderAccessor accessor) {
+        requireUser(accessor);
+        String destination = accessor.getDestination();
+        // Clients may only send to application handlers; broker topics are server-publish only
+        if (destination == null || !destination.startsWith(APP_PREFIX)) {
+            throw new MessageDeliveryException("Forbidden: clients may only send to /app destinations");
+        }
+    }
+
+    private UserPrincipal requireUser(StompHeaderAccessor accessor) {
+        Principal principal = accessor.getUser();
+        if (principal instanceof UsernamePasswordAuthenticationToken auth
+                && auth.getPrincipal() instanceof UserPrincipal user) {
+            return user;
+        }
+        throw new MessageDeliveryException("Unauthorized: session is not authenticated");
     }
 }
