@@ -120,6 +120,7 @@ public class MessageService {
         Message message = messageRepository.findById(messageId)
                 .orElseThrow(() -> new RuntimeException("Message not found"));
 
+        validateMembership(message.getChannel().getWorkspace().getId(), sender.getId());
         if (!message.getSender().getId().equals(sender.getId())) {
             throw new RuntimeException("You can only edit your own messages");
         }
