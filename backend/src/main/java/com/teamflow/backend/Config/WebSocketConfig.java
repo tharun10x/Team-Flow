@@ -4,6 +4,7 @@ import java.security.Principal;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -40,10 +41,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final ChannelRepository channelRepository;
     private final WorkspaceMemberRepository workspaceMemberRepository;
 
+    @Value("${app.cors.allowed-origins}")
+    private String[] allowedOrigins;
+
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        // We allow all origins for now to prevent CORS issues with WebSockets
-        registry.addEndpoint("/ws").setAllowedOriginPatterns("*").withSockJS();
+        // Same origin allow-list as REST CORS (app.cors.allowed-origins)
+        registry.addEndpoint("/ws").setAllowedOriginPatterns(allowedOrigins).withSockJS();
     }
 
     @Override
