@@ -1,6 +1,7 @@
 package com.teamflow.backend.Config;
 
 import java.security.Principal;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -11,6 +12,7 @@ import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
@@ -44,6 +46,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Value("${app.cors.allowed-origins}")
     private String[] allowedOrigins;
 
+    // STOMP session id -> authenticated user id, used to re-check membership on delivery
+    private final ConcurrentHashMap<String, Long> sessionUsers = new ConcurrentHashMap<>();
+
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         // Same origin allow-list as REST CORS (app.cors.allowed-origins)
@@ -72,7 +77,43 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                     case CONNECT, STOMP -> authenticate(accessor);
                     case SUBSCRIBE -> authorizeSubscribe(accessor);
                     case SEND -> authorizeSend(accessor);
-                    default -> { /* UNSUBSCRIBE, ACK, NACK, DISCONNECT, etc. */ }
+                    case DISCONNECT -> sessionUsers.remove(accessor.getSessionId());
+                    default -> { /* UNSUBSCRIBE, ACK, NACK*/ }
+                }
+                return message;
+            }
+        });
+    }
+
+    @Override
+    public void configureClientOutboundChannel(ChannelRegistration registration) {
+        // Re-check membership on every delivery so a removed member stops receiving
+        // channel messages even though their SUBSCRIBE was authorized earlier.
+        registration.interceptors(new ChannelInterceptor() {
+            @Override
+            public Message<?> preSend(Message<?> message, MessageChannel channel) {
+                StompHeaderAccessor accessor = StompHeaderAccessor.wrap(message);
+
+                // The broker builds outbound frames as generic SimpMessages: the STOMP command is
+                // only added later by StompSubProtocolHandler, so getCommand() is null here.
+                // Use the message type instead.
+                if (accessor.getMessageType() != SimpMessageType.MESSAGE) {
+                    return message;
+                }
+
+                String destination = accessor.getDestination();
+                Matcher m = destination == null ? null : CHANNEL_TOPIC.matcher(destination);
+                if (m == null || !m.matches()) {
+                    return message;
+                }
+
+                Long channelId = Long.valueOf(m.group(1));
+                Long workspaceId = channelRepository.findWorkspaceIdById(channelId).orElse(null);
+                Long userId = sessionUsers.get(accessor.getSessionId());
+
+                if (workspaceId == null || userId == null
+                        || !workspaceMemberRepository.existsByWorkspaceIdAndUserId(workspaceId, userId)) {
+                    return null; // drop this copy only; other subscribers are unaffected
                 }
                 return message;
             }
@@ -94,6 +135,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         UserDetails userDetails = userDetailsService.loadUserByUsername(username);
         accessor.setUser(new UsernamePasswordAuthenticationToken(
                 userDetails, null, userDetails.getAuthorities()));
+        sessionUsers.put(accessor.getSessionId(), ((UserPrincipal) userDetails).getId());
     }
 
     private void authorizeSubscribe(StompHeaderAccessor accessor) {
