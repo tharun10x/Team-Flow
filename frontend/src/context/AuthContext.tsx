@@ -14,6 +14,7 @@ interface AuthContextType {
   isLoading: boolean;
   login: (token: string, userData: User) => void;
   logout: () => void;
+  updateUser: (changes: Partial<User>) => void;
 }
 
 // 1. Create the Context
@@ -58,8 +59,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setIsAuthenticated(false);
   };
 
+  const updateUser = (changes: Partial<User>) => {
+    setUser((current) => (current ? { ...current, ...changes } : current));
+  };
+
   return (
-    <AuthContext.Provider value={{ isAuthenticated, user, isLoading, login, logout }}>
+    <AuthContext.Provider value={{ isAuthenticated, user, isLoading, login, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

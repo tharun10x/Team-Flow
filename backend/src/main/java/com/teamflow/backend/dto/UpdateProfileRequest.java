@@ -18,6 +18,6 @@ public class UpdateProfileRequest {
     @Size(max = 100, message = "Designation must be under 100 characters")
     private String designation;
 
-    @Size(max = 500, message = "Bio must be under 500 characters")
+    @Size(max = 255, message = "Bio must be 255 characters or fewer") // users.bio is VARCHAR(255)
     private String bio;
 }
