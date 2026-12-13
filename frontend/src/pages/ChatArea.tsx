@@ -219,6 +219,13 @@ function ChannelChat({ channelId }: { channelId: string }) {
       // update for a message older than what's loaded → ignored (see messageList.ts).
       setMessages((prev) => applyLiveMessage(prev, newMsg));
     });
+    api.get(`channels/${channelId}/messages?page=0&size=${PAGE_SIZE}`)
+      .then((res) => {
+        const latest: ChatMessage[] = res.data.data || [];
+        // The first argument wins on duplicates, so the server's copies replace stale ones
+        setMessages((prev) => mergeMessages(latest, prev));
+      })
+      .catch((error) => console.error("Failed to catch up on messages", error));
 
     return () => {
       subscription.unsubscribe();

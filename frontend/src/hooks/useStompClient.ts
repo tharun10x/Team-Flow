@@ -31,6 +31,9 @@ export function useStompClient(){
             onDisconnect: () => {
             setIsConnected(false);
             },
+            onWebSocketClose: () => {
+                setIsConnected(false);
+            },
 
             onStompError: (frame) => {
             console.error("Broker reported error: " + frame.headers["message"]);
