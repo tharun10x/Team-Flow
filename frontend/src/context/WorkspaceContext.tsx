@@ -26,7 +26,7 @@ const WorkspaceContext = createContext<WorkspaceContextType|undefined>(undefined
 
 export const WorkspaceProvider = ({children}:{children:ReactNode})=>{
 
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated, isLoading:isAuthLoading } = useAuth();
     
     // The state for our Context
     const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -62,6 +62,7 @@ export const WorkspaceProvider = ({children}:{children:ReactNode})=>{
     }
     
     useEffect(()=>{
+        if (isAuthLoading) return;
         // Only fetch if the user is actually logged in
         if (isAuthenticated) {
             fetchWorkspaces();
@@ -71,7 +72,7 @@ export const WorkspaceProvider = ({children}:{children:ReactNode})=>{
             setCurrentWorkspace(null);
             localStorage.removeItem("currentWorkspaceId");
         }
-    }, [isAuthenticated])
+    }, [isAuthenticated, isAuthLoading])
 
     // Provide the values to all children components
     return (
