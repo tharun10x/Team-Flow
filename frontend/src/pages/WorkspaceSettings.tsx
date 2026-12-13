@@ -126,6 +126,9 @@ export function WorkspaceSettings() {
 
   const canManageMembers = workspace.currentUserRole === "OWNER" || workspace.currentUserRole === "ADMIN";
   const isOwner = workspace.currentUserRole === "OWNER";
+  // Mirrors removeMember in the backend: nobody removes the owner, only the owner removes an admin
+  const canRemove = (member: MemberInfo) =>
+    member.role !== "OWNER" && (isOwner || (canManageMembers && member.role === "MEMBER"));
 
   return (
     <div className="page max-w-5xl!">
@@ -201,7 +204,7 @@ export function WorkspaceSettings() {
 
               <div className="flex shrink-0 items-center gap-2">
                 {/* Role Badge / Dropdown */}
-                {canManageMembers && member.role !== "OWNER" ? (
+                {isOwner && member.role !== "OWNER" ? (
                   <select
                     value={member.role}
                     onChange={(e) => handleChangeRole(member.userId, e.target.value)}
@@ -219,7 +222,7 @@ export function WorkspaceSettings() {
                 )}
 
                 {/* Remove Button */}
-                {canManageMembers && member.role !== "OWNER" && (
+                {canRemove(member) && (
                   <button
                     type="button"
                     onClick={() => handleRemoveMember(member.userId)}
