@@ -1,5 +1,5 @@
 import { useState, type SyntheticEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import { toast } from "sonner";
 
@@ -7,9 +7,14 @@ export default function Register(){
 const [email, setEmail] = useState('');
 const [password, setPassword] = useState('');
 const [name, setName] = useState('');
+const [confirmPassword, setConfirmPassword] = useState('');
 const navigate = useNavigate();
 const handleRegister = async (e: SyntheticEvent)=>{
    e.preventDefault();
+   if (password !== confirmPassword) {
+      toast.error("Passwords do not match");
+      return;
+   }
        try {
       await api.post('auth/register', { 
         name: name, 
@@ -51,6 +56,8 @@ return(
             <div>
                <label htmlFor="name" className="label">Name</label>
                <input 
+               id="name"
+               autoComplete="name"
                type="text"
                value={name}
                onChange={(e)=> setName(e.target.value)}
@@ -63,6 +70,8 @@ return(
             <div>
               <label htmlFor="email" className="label">Email address</label>
               <input 
+                id="email"
+                autoComplete="email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -75,9 +84,25 @@ return(
             <div>
               <label htmlFor="password" className="label">Password</label>
               <input 
+                id="password"
+                autoComplete="new-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="field field-lg"
+                required
+              />
+            </div>
+
+            <div>
+              <label htmlFor="confirm-password" className="label">Confirm password</label>
+              <input
+                id="confirm-password"
+                autoComplete="new-password"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="••••••••"
                 className="field field-lg"
                 required
@@ -91,6 +116,9 @@ return(
               Sign Up
             </button>
           </form>
+          <p className="mt-8 text-sm text-ink-2">
+            Already have an account? <Link to="/login" className="link">Sign in</Link>
+          </p>
         </div>
       </div>
    </div>
