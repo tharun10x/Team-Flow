@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
 import api from '../api/axios';
+import { toast } from 'sonner';
 
 interface User {
   id: number;
@@ -25,6 +26,18 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true); // Starts true while we check for a token
+
+  // Sent by the axios interceptor when the backend rejects our token.
+  // ProtectedRoute then redirects to /login by itself.
+  useEffect(() => {
+    const onExpired = () => {
+      setUser(null);
+      setIsAuthenticated(false);
+      toast.error("Your session expired. Please sign in again.");
+    };
+    window.addEventListener('session-expired', onExpired);
+    return () => window.removeEventListener('session-expired', onExpired);
+  }, []);
 
   // Run once when the app loads: check if they are already logged in
   useEffect(() => {
