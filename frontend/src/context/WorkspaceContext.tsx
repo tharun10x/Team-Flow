@@ -41,10 +41,9 @@ export const WorkspaceProvider = ({children}:{children:ReactNode})=>{
             setWorkspaces(data); // Remember ApiResponse format!
 
             const saveId = localStorage.getItem("currentWorkspaceId");
-            if (saveId) {
-                const found = data.find((w:Workspace)=>w.id ===Number(saveId));
-                if (found) setCurrentWorkspace(found);
-            }
+            // Clears the selection if the saved workspace was deleted or left
+            const found = data.find((w:Workspace)=>w.id ===Number(saveId));
+            setCurrentWorkspace(found ?? null);
 
 
         } catch (error) {

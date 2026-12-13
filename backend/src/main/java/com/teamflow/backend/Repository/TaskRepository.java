@@ -1,5 +1,6 @@
 package com.teamflow.backend.Repository;
 
+import org.springframework.data.jpa.repository.Modifying;
 import com.teamflow.backend.Entity.Task;
 import com.teamflow.backend.Entity.Enum.TaskPriority;
 import com.teamflow.backend.Entity.Enum.TaskStatus;
@@ -32,4 +33,8 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
 
     long countByWorkspaceIdAndStatus(Long workspaceId, TaskStatus status);
     long countByWorkspaceId(Long workspaceId);
+
+    @Modifying
+    @Query("delete from Task t where t.workspace.id = :workspaceId")
+    void deleteAllByWorkspaceId(@Param("workspaceId") Long workspaceId);
 }

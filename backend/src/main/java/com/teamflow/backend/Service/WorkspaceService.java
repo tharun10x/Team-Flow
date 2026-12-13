@@ -8,6 +8,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.teamflow.backend.Repository.MessageRepository;
+import com.teamflow.backend.Repository.MessageReactionRepository;
+import com.teamflow.backend.Repository.TaskRepository;
+import com.teamflow.backend.Repository.TaskCommentRepository;
 import com.teamflow.backend.Entity.Channel;
 import com.teamflow.backend.Entity.User;
 import com.teamflow.backend.Entity.Workspace;
@@ -34,6 +38,18 @@ public class WorkspaceService {
     
     @Autowired 
     ChannelRepository channelRepository;
+
+    @Autowired
+    MessageRepository messageRepository;
+
+    @Autowired
+    MessageReactionRepository messageReactionRepository;
+
+    @Autowired
+    TaskRepository taskRepository;
+
+    @Autowired
+    TaskCommentRepository taskCommentRepository;
 
     @Transactional
     public WorkspaceResponse createWorkspace(WorkspaceRequest request, Long userId){
@@ -260,7 +276,7 @@ private WorkspaceResponse toDetailedResponse(Workspace workspace, Long currentUs
             if(admins.isEmpty()){
                 long memberCount = workspaceMemberRepository.countByWorkspaceId(workspaceId);
                     if (memberCount == 1) {
-                    workspaceRepository.deleteById(workspaceId);
+                    deleteWorkspaceData(workspaceId);
                     return;
                 } else {
                     throw new RuntimeException(
@@ -283,8 +299,19 @@ private WorkspaceResponse toDetailedResponse(Workspace workspace, Long currentUs
     public void deleteWorkspace(Long workspaceId, Long userId) {
 
         getMemberWithRole(workspaceId, userId, Role.OWNER);
-    workspaceRepository.deleteById(workspaceId);
+        deleteWorkspaceData(workspaceId);
+    }
 
+    // Channels, messages and tasks have no cascade from Workspace, so remove them
+    // first, children before parents, or the foreign keys reject the delete.
+    // Callers must already be in a transaction. Memberships cascade from Workspace.
+    private void deleteWorkspaceData(Long workspaceId) {
+        messageReactionRepository.deleteAllByWorkspaceId(workspaceId);
+        messageRepository.deleteAllByWorkspaceId(workspaceId);
+        channelRepository.deleteAllByWorkspaceId(workspaceId);
+        taskCommentRepository.deleteAllByWorkspaceId(workspaceId);
+        taskRepository.deleteAllByWorkspaceId(workspaceId);
+        workspaceRepository.deleteById(workspaceId);
     }
 
     public List<WorkspaceResponse> getMyWorkspaces(Long userId){

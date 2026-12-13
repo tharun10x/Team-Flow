@@ -1,5 +1,6 @@
 package com.teamflow.backend.Repository;
 
+import org.springframework.data.jpa.repository.Modifying;
 import com.teamflow.backend.Entity.Channel;
 import java.util.List;
 import java.util.Optional;
@@ -17,4 +18,8 @@ public interface ChannelRepository extends JpaRepository<Channel, Long>{
     // Workspace id of a channel without loading the lazy association (used for STOMP subscribe checks)
     @Query("select c.workspace.id from Channel c where c.id = :channelId")
     Optional<Long> findWorkspaceIdById(@Param("channelId") Long channelId);
+
+    @Modifying
+    @Query("delete from Channel c where c.workspace.id = :workspaceId")
+    void deleteAllByWorkspaceId(@Param("workspaceId") Long workspaceId);
 }
