@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { useNavigate } from "react-router-dom";
+import { useOpenTaskCount } from "../hooks/useOpenTaskCount";
 
 
 
@@ -11,7 +12,7 @@ export type ViewId = "dashboard" | "messages" | "tasks" | "team" | "settings" | 
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "messages", label: "Messages", icon: MessageSquare, badge: 15 },
+  { id: "messages", label: "Messages", icon: MessageSquare },
   { id: "tasks", label: "Tasks", icon: CheckSquare },
   { id: "team", label: "Team", icon: Users },
 ];
@@ -34,6 +35,7 @@ export function Sidebar({ view, onNavigate }: { view: ViewId; onNavigate: (v: Vi
   const displayName = user?.name || 'User';
   const { workspaces, currentWorkspace, selectWorkspace } = useWorkspace();
   const navigate = useNavigate();
+  const openTaskCount = useOpenTaskCount(currentWorkspace?.id);
 
   const handleSwitch = (id: number) => {
     localStorage.setItem("currentWorkspaceId", String(id));
@@ -106,13 +108,14 @@ export function Sidebar({ view, onNavigate }: { view: ViewId; onNavigate: (v: Vi
         {/* Main Navigation Links */}
         <nav className="flex flex-col gap-0.5" aria-label="Main">
           <p className="mb-1 hidden px-3 text-xs text-muted md:block">Main</p>
-          {NAV_ITEMS.map(({ id, label, icon: Icon, badge }) => {
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
             const active = view === id;
+            const badge = id === "tasks" ? openTaskCount : undefined;
             return (
-              <button type="button" key={id} onClick={() => onNavigate(id as ViewId)} aria-current={active ? "page" : undefined} aria-label={label} className="row-btn justify-center md:justify-start">
+              <button type="button" key={id} onClick={() => onNavigate(id as ViewId)} aria-current={active ? "page" : undefined} aria-label={badge ? `${label}, ${badge} open` : label} className="row-btn justify-center md:justify-start">
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className="hidden flex-1 md:inline">{label}</span>
-                {badge && !active && (
+                {!!badge && (
                   <span className="hidden min-w-6 rounded-pill bg-paper-3 px-2 py-0.5 text-center text-xs font-medium tabular-nums text-ink-2 md:inline">{badge}</span>
                 )}
               </button>

@@ -9,6 +9,10 @@ import type {
   PageResponse,
 } from "../types/task";
 
+// Lets the sidebar count refresh after a task is added, removed or moved
+export const TASKS_CHANGED = "tasks-changed";
+const notifyTasksChanged = () => window.dispatchEvent(new Event(TASKS_CHANGED));
+
 export const taskApi = {
   // 1. Get filtered & paginated tasks for a workspace
   getWorkspaceTasks: async (
@@ -35,6 +39,7 @@ export const taskApi = {
     payload: CreateTaskPayload
   ): Promise<Task> => {
     const response = await api.post(`/workspaces/${workspaceId}/tasks`, payload);
+    notifyTasksChanged();
     return response.data.data;
   },
 
@@ -50,6 +55,7 @@ export const taskApi = {
     payload: UpdateTaskPayload
   ): Promise<Task> => {
     const response = await api.put(`/tasks/${taskId}`, payload);
+    notifyTasksChanged();
     return response.data.data;
   },
 
@@ -59,12 +65,14 @@ export const taskApi = {
     status: TaskStatus
   ): Promise<Task> => {
     const response = await api.patch(`/tasks/${taskId}/status`, { status });
+    notifyTasksChanged();
     return response.data.data;
   },
 
   // 6. Delete task (OWNER / ADMIN)
   deleteTask: async (taskId: number): Promise<void> => {
     await api.delete(`/tasks/${taskId}`);
+    notifyTasksChanged();
   },
 
   // 7. Get comments for a task
